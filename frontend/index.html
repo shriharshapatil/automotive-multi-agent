@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>AutoAgent — Multi-LLM Pipeline</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  /* ── BASE ── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:        #060810;
+    --surface:   #0d1117;
+    --border:    #1c2230;
+    --accent:    #e8ff47;
+    --accent2:   #47c4ff;
+    --accent3:   #ff6b47;
+    --text:      #e2e8f0;
+    --muted:     #4a5568;
+    --success:   #4ade80;
+    --font-head: 'Syne', sans-serif;
+    --font-mono: 'DM Mono', monospace;
+  }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-mono);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── GRID BACKGROUND ── */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(232,255,71,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(232,255,71,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* ── LAYOUT ── */
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* ── HEADER ── */
+  header {
+    padding: 32px 0 24px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 40px;
+  }
+
+  .header-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+
+  .logo {
+    font-family: var(--font-head);
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+  }
+
+  .logo span { color: var(--accent); }
+
+  .status-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--success);
+    border: 1px solid rgba(74,222,128,0.25);
+    padding: 6px 14px;
+    border-radius: 100px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .status-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--success);
+    animation: pulse 2s infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50%       { opacity: 0.5; transform: scale(1.4); }
+  }
+
+  /* ── MODEL BADGES ── */
+  .models-bar {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 36px;
+  }
+
+  .model-badge {
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 5px 12px;
+    border-radius: 4px;
+    border: 1px solid;
+    font-family: var(--font-mono);
+  }
+
+  .badge-openai   { color: #74aa9c; border-color: rgba(116,170,156,0.3); background: rgba(116,170,156,0.06); }
+  .badge-claude   { color: #cf8a5a; border-color: rgba(207,138,90,0.3);  background: rgba(207,138,90,0.06); }
+  .badge-gemini   { color: var(--accent2); border-color: rgba(71,196,255,0.3); background: rgba(71,196,255,0.06); }
+  .badge-langgraph{ color: var(--accent); border-color: rgba(232,255,71,0.3);  background: rgba(232,255,71,0.06); }
+
+  /* ── SECTION LABEL ── */
+  .section-label {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 12px;
+  }
+
+  /* ── INPUT CARD ── */
+  .input-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 28px;
+    margin-bottom: 24px;
+  }
+
+  .input-card h2 {
+    font-family: var(--font-head);
+    font-size: 20px;
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+
+  .input-card p {
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 22px;
+    line-height: 1.6;
+  }
+
+  .field-group {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-bottom: 20px;
+  }
+
+  label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+    display: block;
+    margin-bottom: 6px;
+  }
+
+  textarea, input[type="text"] {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 13px;
+    padding: 14px 16px;
+    resize: vertical;
+    transition: border-color 0.2s;
+    outline: none;
+  }
+
+  textarea:focus, input[type="text"]:focus {
+    border-color: var(--accent);
+  }
+
+  textarea { min-height: 90px; }
+
+  /* ── PRESETS ── */
+  .presets {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+  }
+
+  .preset-btn {
+    font-size: 11px;
+    font-family: var(--font-mono);
+    padding: 6px 12px;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .preset-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  /* ── SUBMIT BUTTON ── */
+  .submit-btn {
+    width: 100%;
+    padding: 16px;
+    background: var(--accent);
+    color: var(--bg);
+    border: none;
+    border-radius: 8px;
+    font-family: var(--font-head);
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+    letter-spacing: 0.02em;
+    transition: all 0.2s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .submit-btn:hover:not(:disabled) {
+    background: #f5ff6b;
+    transform: translateY(-1px);
+    box-shadow: 0 8px 24px rgba(232,255,71,0.2);
+  }
+
+  .submit-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  /* ── PIPELINE VISUALIZATION ── */
+  .pipeline-viz {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    margin-bottom: 32px;
+    overflow-x: auto;
+    padding: 16px 0;
+  }
+
+  .pipe-node {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    min-width: 110px;
+  }
+
+  .pipe-icon {
+    width: 48px; height: 48px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    transition: all 0.3s;
+    position: relative;
+  }
+
+  .pipe-icon.active {
+    border-color: var(--accent);
+    background: rgba(232,255,71,0.08);
+    box-shadow: 0 0 20px rgba(232,255,71,0.15);
+    animation: nodeGlow 1s infinite alternate;
+  }
+
+  .pipe-icon.done {
+    border-color: var(--success);
+    background: rgba(74,222,128,0.08);
+  }
+
+  @keyframes nodeGlow {
+    from { box-shadow: 0 0 10px rgba(232,255,71,0.1); }
+    to   { box-shadow: 0 0 25px rgba(232,255,71,0.3); }
+  }
+
+  .pipe-label {
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    text-align: center;
+  }
+
+  .pipe-model {
+    font-size: 8px;
+    color: var(--accent);
+    text-align: center;
+  }
+
+  .pipe-arrow {
+    width: 28px;
+    height: 1px;
+    background: var(--border);
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  .pipe-arrow::after {
+    content: '›';
+    position: absolute;
+    right: -5px;
+    top: -8px;
+    color: var(--muted);
+    font-size: 14px;
+  }
+
+  /* ── RESULTS AREA ── */
+  #results { display: none; }
+
+  .results-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 16px;
+  }
+
+  @media (max-width: 700px) {
+    .results-grid { grid-template-columns: 1fr; }
+  }
+
+  .result-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    animation: fadeUp 0.4s ease both;
+  }
+
+  .result-card.full-width {
+    grid-column: 1 / -1;
+  }
+
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(16px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .result-card h3 {
+    font-family: var(--font-head);
+    font-size: 13px;
+    font-weight: 700;
+    margin-bottom: 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .result-card h3 .card-icon {
+    font-size: 16px;
+  }
+
+  .result-text {
+    font-size: 12px;
+    line-height: 1.75;
+    color: #a0aec0;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  /* ── TRIAGE BADGES ── */
+  .triage-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .triage-item {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+  }
+
+  .triage-item .t-label {
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+
+  .triage-item .t-value {
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .priority-high   { color: var(--accent3); }
+  .priority-medium { color: var(--accent); }
+  .priority-low    { color: var(--success); }
+
+  /* ── METRICS ── */
+  .metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  @media (max-width: 600px) {
+    .metrics-grid { grid-template-columns: repeat(2, 1fr); }
+  }
+
+  .metric-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 12px;
+    text-align: center;
+  }
+
+  .metric-score {
+    font-family: var(--font-head);
+    font-size: 28px;
+    font-weight: 800;
+    line-height: 1;
+    margin-bottom: 4px;
+  }
+
+  .score-high   { color: var(--success); }
+  .score-mid    { color: var(--accent); }
+  .score-low    { color: var(--accent3); }
+
+  .metric-name {
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+  }
+
+  /* ── LLM USAGE TABLE ── */
+  .llm-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+
+  .llm-table th {
+    text-align: left;
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .llm-table td {
+    padding: 10px 0;
+    border-bottom: 1px solid rgba(28,34,48,0.5);
+    color: #a0aec0;
+  }
+
+  .llm-table td:first-child { color: var(--text); font-weight: 500; }
+
+  .model-tag {
+    display: inline-block;
+    font-size: 10px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    border: 1px solid;
+  }
+
+  /* ── TRAJECTORY ── */
+  .trajectory-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .traj-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11px;
+    color: #a0aec0;
+    padding: 8px 12px;
+    background: var(--bg);
+    border-radius: 6px;
+    border-left: 2px solid var(--accent);
+  }
+
+  .traj-num {
+    font-family: var(--font-head);
+    font-size: 10px;
+    color: var(--accent);
+    min-width: 16px;
+  }
+
+  /* ── LOADING ── */
+  .loading-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(6,8,16,0.85);
+    backdrop-filter: blur(4px);
+    z-index: 100;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .loading-overlay.show { display: flex; }
+
+  .loading-spinner {
+    width: 48px; height: 48px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .loading-text {
+    font-family: var(--font-head);
+    font-size: 16px;
+    color: var(--accent);
+    letter-spacing: 0.05em;
+  }
+
+  .loading-sub {
+    font-size: 11px;
+    color: var(--muted);
+    text-align: center;
+    max-width: 280px;
+    line-height: 1.6;
+  }
+
+  /* ── ERROR ── */
+  .error-banner {
+    display: none;
+    background: rgba(255,107,71,0.1);
+    border: 1px solid rgba(255,107,71,0.3);
+    border-radius: 8px;
+    padding: 14px 18px;
+    font-size: 12px;
+    color: var(--accent3);
+    margin-bottom: 16px;
+  }
+
+  .error-banner.show { display: block; }
+
+  /* ── FOOTER ── */
+  footer {
+    text-align: center;
+    padding: 40px 0 32px;
+    font-size: 11px;
+    color: var(--muted);
+    border-top: 1px solid var(--border);
+    margin-top: 48px;
+  }
+</style>
+</head>
+<body>
+
+<!-- Loading overlay -->
+<div class="loading-overlay" id="loadingOverlay">
+  <div class="loading-spinner"></div>
+  <div class="loading-text">Running Pipeline</div>
+  <div class="loading-sub" id="loadingStep">Initializing agents...</div>
+</div>
+
+<div class="container">
+
+  <!-- Header -->
+  <header>
+    <div class="header-inner">
+      <div class="logo">Auto<span>Agent</span></div>
+      <div class="status-pill">
+        <div class="status-dot"></div>
+        API Connected
+      </div>
+    </div>
+  </header>
+
+  <!-- Model badges -->
+  <div class="section-label">Active Models</div>
+  <div class="models-bar">
+    <span class="model-badge badge-openai">GPT-4o · Reasoning + Vision</span>
+    <span class="model-badge badge-openai">GPT-4o-mini · Triage + Eval</span>
+    <span class="model-badge badge-claude">Claude Sonnet · Log Analysis</span>
+    <span class="model-badge badge-gemini">Gemini Pro · Multimodal</span>
+    <span class="model-badge badge-langgraph">LangGraph · Orchestration</span>
+  </div>
+
+  <!-- Pipeline visualization -->
+  <div class="section-label">Agent Pipeline</div>
+  <div class="pipeline-viz">
+    <div class="pipe-node">
+      <div class="pipe-icon" id="node-triage">🔍</div>
+      <div class="pipe-label">Triage</div>
+      <div class="pipe-model">GPT-4o-mini</div>
+    </div>
+    <div class="pipe-arrow"></div>
+    <div class="pipe-node">
+      <div class="pipe-icon" id="node-vision">👁️</div>
+      <div class="pipe-label">Vision</div>
+      <div class="pipe-model">GPT-4o</div>
+    </div>
+    <div class="pipe-arrow"></div>
+    <div class="pipe-node">
+      <div class="pipe-icon" id="node-log">📊</div>
+      <div class="pipe-label">Log Analyst</div>
+      <div class="pipe-model">Claude</div>
+    </div>
+    <div class="pipe-arrow"></div>
+    <div class="pipe-node">
+      <div class="pipe-icon" id="node-reasoning">🧠</div>
+      <div class="pipe-label">Reasoning</div>
+      <div class="pipe-model">GPT-4o</div>
+    </div>
+    <div class="pipe-arrow"></div>
+    <div class="pipe-node">
+      <div class="pipe-icon" id="node-eval">📏</div>
+      <div class="pipe-label">Evaluator</div>
+      <div class="pipe-model">GPT-4o-mini</div>
+    </div>
+  </div>
+
+  <!-- Input card -->
+  <div class="input-card">
+    <h2>Submit Vehicle Complaint</h2>
+    <p>Enter a complaint below. The pipeline will route it through specialized AI agents, each using the most capable model for their task.</p>
+
+    <div class="section-label">Try a sample complaint</div>
+    <div class="presets">
+      <button class="preset-btn" onclick="setPreset(0)">🔧 Brake noise</button>
+      <button class="preset-btn" onclick="setPreset(1)">⚡ Check engine</button>
+      <button class="preset-btn" onclick="setPreset(2)">🌡️ Overheating</button>
+      <button class="preset-btn" onclick="setPreset(3)">🎵 Cabin noise</button>
+    </div>
+
+    <div class="field-group">
+      <div>
+        <label>Vehicle Complaint *</label>
+        <textarea id="complaintInput" placeholder="e.g. My car makes a grinding noise when braking at high speeds and the steering wheel vibrates above 60mph..."></textarea>
+      </div>
+      <div>
+        <label>Sensor Log / Error Codes (optional)</label>
+        <textarea id="sensorInput" placeholder="e.g. P0300: Random misfire detected&#10;RPM: 650 (below normal)&#10;O2 Sensor: 0.1V..." style="min-height:70px;"></textarea>
+      </div>
+    </div>
+
+    <div class="error-banner" id="errorBanner"></div>
+
+    <button class="submit-btn" id="submitBtn" onclick="runAnalysis()">
+      ▶ &nbsp; Run Multi-Agent Analysis
+    </button>
+  </div>
+
+  <!-- Results -->
+  <div id="results">
+    <div class="section-label">Analysis Results</div>
+
+    <div class="results-grid">
+
+      <!-- Triage -->
+      <div class="result-card" style="animation-delay:0.05s">
+        <h3><span class="card-icon">🔍</span> Triage Result</h3>
+        <div class="triage-grid" id="triageGrid"></div>
+      </div>
+
+      <!-- LLM Usage -->
+      <div class="result-card" style="animation-delay:0.1s">
+        <h3><span class="card-icon">🤖</span> LLM Routing</h3>
+        <table class="llm-table" id="llmTable">
+          <thead><tr><th>Agent</th><th>Model</th><th>Latency</th></tr></thead>
+          <tbody id="llmTableBody"></tbody>
+        </table>
+      </div>
+
+      <!-- Vision analysis -->
+      <div class="result-card" id="visionCard" style="animation-delay:0.15s">
+        <h3><span class="card-icon">👁️</span> Vision Analysis</h3>
+        <div class="result-text" id="visionText"></div>
+      </div>
+
+      <!-- Log analysis -->
+      <div class="result-card" id="logCard" style="animation-delay:0.2s">
+        <h3><span class="card-icon">📊</span> Log Analysis</h3>
+        <div class="result-text" id="logText"></div>
+      </div>
+
+      <!-- Root cause -->
+      <div class="result-card full-width" style="animation-delay:0.25s">
+        <h3><span class="card-icon">🧠</span> Root Cause Analysis</h3>
+        <div class="result-text" id="rootCauseText"></div>
+      </div>
+
+      <!-- Evaluation metrics -->
+      <div class="result-card full-width" style="animation-delay:0.3s">
+        <h3><span class="card-icon">📏</span> Evaluation Metrics</h3>
+        <div class="metrics-grid" id="metricsGrid"></div>
+        <div class="result-text" id="evalSummary" style="margin-top:12px; font-size:11px;"></div>
+      </div>
+
+      <!-- Trajectory -->
+      <div class="result-card full-width" style="animation-delay:0.35s">
+        <h3><span class="card-icon">🔀</span> Agent Trajectory</h3>
+        <div class="trajectory-list" id="trajectoryList"></div>
+      </div>
+
+    </div>
+  </div>
+
+  <footer>
+    AutoAgent · Automotive Multi-LLM Pipeline · Built for Panasonic Automotive Systems
+  </footer>
+
+</div>
+
+<script>
+  const API_BASE = 'http://localhost:8000';
+
+  const PRESETS = [
+    {
+      complaint: "My car makes a grinding noise when I brake at high speeds. The steering wheel vibrates noticeably above 60 mph.",
+      log: ""
+    },
+    {
+      complaint: "Check engine light came on suddenly and the car stalls at idle. It hesitates when accelerating from a stop.",
+      log: "P0300: Random/Multiple Cylinder Misfire Detected\nRPM: 650 (below normal 750-850)\nO2 Sensor Bank 1: 0.1V\nFuel Trim Short: +22%"
+    },
+    {
+      complaint: "Temperature gauge is climbing into the red zone after 20 minutes of driving. I can smell something burning.",
+      log: "Coolant Temp: 230°F (critical — normal max 212°F)\nFan Relay: No signal detected\nCoolant Level: Low"
+    },
+    {
+      complaint: "There is a loud rattling noise coming from the dashboard at certain speeds, and the infotainment screen occasionally flickers.",
+      log: ""
+    }
+  ];
+
+  function setPreset(index) {
+    document.getElementById('complaintInput').value = PRESETS[index].complaint;
+    document.getElementById('sensorInput').value = PRESETS[index].log;
+  }
+
+  function getScoreClass(score) {
+    if (score >= 8) return 'score-high';
+    if (score >= 5) return 'score-mid';
+    return 'score-low';
+  }
+
+  function getPriorityClass(p) {
+    if (p === 'high')   return 'priority-high';
+    if (p === 'medium') return 'priority-medium';
+    return 'priority-low';
+  }
+
+  function getModelClass(model) {
+    if (model.toLowerCase().includes('claude'))  return 'badge-claude';
+    if (model.toLowerCase().includes('gemini'))  return 'badge-gemini';
+    return 'badge-openai';
+  }
+
+  function setLoading(show, step = '') {
+    const overlay = document.getElementById('loadingOverlay');
+    overlay.classList.toggle('show', show);
+    if (step) document.getElementById('loadingStep').textContent = step;
+  }
+
+  function showError(msg) {
+    const el = document.getElementById('errorBanner');
+    el.textContent = '⚠ ' + msg;
+    el.classList.add('show');
+  }
+
+  function hideError() {
+    document.getElementById('errorBanner').classList.remove('show');
+  }
+
+  function animateNodes(agentsNeeded) {
+    const allNodes = ['triage','vision','log','reasoning','eval'];
+    const steps = ['triage', ...(agentsNeeded || []).map(a => a.replace('_agent','')), 'eval'];
+    let i = 0;
+    const interval = setInterval(() => {
+      if (i > 0) {
+        const prev = document.getElementById('node-' + steps[i-1]);
+        if (prev) { prev.classList.remove('active'); prev.classList.add('done'); }
+      }
+      if (i < steps.length) {
+        const curr = document.getElementById('node-' + steps[i]);
+        if (curr) curr.classList.add('active');
+        const labels = { triage:'Running triage...', vision:'Analyzing visuals...', log:'Reading sensor logs...', reasoning:'Reasoning root cause...', eval:'Scoring pipeline...' };
+        setLoading(true, labels[steps[i]] || 'Processing...');
+        i++;
+      } else {
+        clearInterval(interval);
+        setLoading(false);
+        allNodes.forEach(n => {
+          const el = document.getElementById('node-' + n);
+          if (el) { el.classList.remove('active'); el.classList.add('done'); }
+        });
+      }
+    }, 1800);
+  }
+
+  function renderResults(data) {
+    // Triage
+    const t = data.triage || {};
+    document.getElementById('triageGrid').innerHTML = `
+      <div class="triage-item">
+        <div class="t-label">Priority</div>
+        <div class="t-value ${getPriorityClass(t.priority)}">${(t.priority||'N/A').toUpperCase()}</div>
+      </div>
+      <div class="triage-item">
+        <div class="t-label">Type</div>
+        <div class="t-value">${t.complaint_type || 'N/A'}</div>
+      </div>
+      <div class="triage-item" style="grid-column:1/-1">
+        <div class="t-label">Reasoning</div>
+        <div class="t-value" style="font-size:11px;color:#a0aec0;">${t.reason || 'N/A'}</div>
+      </div>
+    `;
+
+    // Vision
+    const visionCard = document.getElementById('visionCard');
+    const visionText = data.vision_analysis || '';
+    if (visionText) {
+      document.getElementById('visionText').textContent = visionText;
+      visionCard.style.display = '';
+    } else {
+      visionCard.style.display = 'none';
+    }
+
+    // Log
+    const logCard = document.getElementById('logCard');
+    const logText = data.log_analysis || '';
+    if (logText) {
+      document.getElementById('logText').textContent = logText;
+      logCard.style.display = '';
+    } else {
+      logCard.style.display = 'none';
+    }
+
+    // Root cause
+    document.getElementById('rootCauseText').textContent = data.root_cause || 'No root cause analysis available.';
+
+    // Evaluation metrics
+    const ev = data.evaluation || {};
+    const metrics = [
+      { label: 'Groundedness',   key: 'groundedness_score' },
+      { label: 'Trajectory',     key: 'trajectory_efficiency' },
+      { label: 'Completeness',   key: 'completeness_score' },
+      { label: 'Overall',        key: 'overall_score' },
+    ];
+    document.getElementById('metricsGrid').innerHTML = metrics.map(m => `
+      <div class="metric-box">
+        <div class="metric-score ${getScoreClass(ev[m.key] || 0)}">${ev[m.key] || '?'}</div>
+        <div class="metric-name">${m.label}</div>
+      </div>
+    `).join('');
+    document.getElementById('evalSummary').textContent = ev.summary || '';
+
+    // LLM Usage table
+    const usage = data.llm_usage || {};
+    const rows = Object.entries(usage)
+      .filter(([k]) => k !== 'summary')
+      .map(([agent, meta]) => `
+        <tr>
+          <td>${agent.charAt(0).toUpperCase() + agent.slice(1)}</td>
+          <td><span class="model-tag ${getModelClass(meta.model_used||'')}">${meta.model_used || 'N/A'}</span></td>
+          <td>${meta.latency_seconds || '?'}s</td>
+        </tr>
+      `).join('');
+    document.getElementById('llmTableBody').innerHTML = rows || '<tr><td colspan="3" style="color:var(--muted)">No usage data</td></tr>';
+
+    // Trajectory
+    const traj = data.trajectory || [];
+    document.getElementById('trajectoryList').innerHTML = traj.map((step, i) => `
+      <div class="traj-item">
+        <span class="traj-num">${i + 1}</span>
+        <span>${step}</span>
+      </div>
+    `).join('') || '<div style="color:var(--muted);font-size:12px;">No trajectory data</div>';
+
+    // Show results section
+    const resultsEl = document.getElementById('results');
+    resultsEl.style.display = 'block';
+    setTimeout(() => resultsEl.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+  }
+
+  async function runAnalysis() {
+    hideError();
+    const complaint = document.getElementById('complaintInput').value.trim();
+    const sensorLog = document.getElementById('sensorInput').value.trim();
+
+    if (!complaint) {
+      showError('Please enter a vehicle complaint before running the analysis.');
+      return;
+    }
+
+    // Reset nodes
+    ['triage','vision','log','reasoning','eval'].forEach(n => {
+      const el = document.getElementById('node-' + n);
+      if (el) el.classList.remove('active', 'done');
+    });
+
+    document.getElementById('submitBtn').disabled = true;
+    setLoading(true, 'Connecting to pipeline...');
+
+    // Animate nodes (approximate timing)
+    setTimeout(() => animateNodes(['vision_agent', 'log_agent']), 600);
+
+    try {
+      const response = await fetch(`${API_BASE}/analyze`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          complaint,
+          sensor_log: sensorLog || null
+        })
+      });
+
+      if (!response.ok) {
+        const err = await response.json();
+        throw new Error(err.detail || `HTTP ${response.status}`);
+      }
+
+      const data = await response.json();
+
+      // Small delay so animation finishes nicely
+      setTimeout(() => {
+        setLoading(false);
+        renderResults(data);
+        document.getElementById('submitBtn').disabled = false;
+      }, 1200);
+
+    } catch (err) {
+      setLoading(false);
+      document.getElementById('submitBtn').disabled = false;
+      ['triage','vision','log','reasoning','eval'].forEach(n => {
+        const el = document.getElementById('node-' + n);
+        if (el) el.classList.remove('active', 'done');
+      });
+      if (err.message.includes('fetch') || err.message.includes('Failed')) {
+        showError('Cannot connect to API. Make sure python api.py is running at localhost:8000');
+      } else {
+        showError(err.message);
+      }
+    }
+  }
+
+  // Allow Enter key in complaint field (Shift+Enter for newline)
+  document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('complaintInput').addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        runAnalysis();
+      }
+    });
+  });
+</script>
+</body>
+</html>

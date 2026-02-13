@@ -1,0 +1,6 @@
+.env
+benchmark_results.json
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
